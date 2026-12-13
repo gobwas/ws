@@ -51,10 +51,9 @@ func (c *cbuf) split(p []byte) (head, tail []byte) {
 }
 
 func (c *cbuf) reset(dst io.Writer) {
-	c.n = 0
-	c.err = nil
-	c.buf = [4]byte{0, 0, 0, 0}
-	c.dst = dst
+	*c = cbuf{
+		dst: dst,
+	}
 }
 
 type suffixedReader struct {
@@ -122,6 +121,9 @@ func (r *suffixedReader) ReadByte() (b byte, err error) {
 }
 
 func (r *suffixedReader) reset(src io.Reader) {
-	r.r = src
-	r.pos = 0
+	// The suffix is constant; rx is set up again by iface().
+	*r = suffixedReader{
+		r:      src,
+		suffix: r.suffix,
+	}
 }

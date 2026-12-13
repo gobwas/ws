@@ -23,9 +23,10 @@ func NewCipherReader(r io.Reader, mask [4]byte) *CipherReader {
 
 // Reset resets CipherReader to read from r with given mask.
 func (c *CipherReader) Reset(r io.Reader, mask [4]byte) {
-	c.r = r
-	c.mask = mask
-	c.pos = 0
+	*c = CipherReader{
+		r:    r,
+		mask: mask,
+	}
 }
 
 // Read implements io.Reader interface. It applies mask given during
@@ -52,9 +53,10 @@ func NewCipherWriter(w io.Writer, mask [4]byte) *CipherWriter {
 
 // Reset reset CipherWriter to write to w with given mask.
 func (c *CipherWriter) Reset(w io.Writer, mask [4]byte) {
-	c.w = w
-	c.mask = mask
-	c.pos = 0
+	*c = CipherWriter{
+		w:    w,
+		mask: mask,
+	}
 }
 
 // Write implements io.Writer interface. It applies masking during

@@ -231,18 +231,16 @@ func (w *Writer) initBuf() {
 // Note that Reset does reset extensions and other options was set after
 // Writer initialization.
 func (w *Writer) Reset(dest io.Writer, state ws.State, op ws.OpCode) {
-	w.dest = dest
-	w.state = state
-	w.op = op
-
+	// Only the allocations survive; everything else starts from zero, as in
+	// bufio.Reader.Reset().
+	*w = Writer{
+		dest:       dest,
+		state:      state,
+		op:         op,
+		extensions: w.extensions[:0],
+		raw:        w.raw,
+	}
 	w.initBuf()
-
-	w.n = 0
-	w.dirty = false
-	w.fseq = 0
-	w.err = nil
-	w.extensions = w.extensions[:0]
-	w.noFlush = false
 }
 
 // ResetOp is an quick version of Reset().

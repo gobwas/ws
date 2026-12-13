@@ -41,9 +41,9 @@ func NewUTF8Reader(r io.Reader) *UTF8Reader {
 
 // Reset resets utf8 reader to read from r.
 func (u *UTF8Reader) Reset(r io.Reader) {
-	u.Source = r
-	u.state = 0
-	u.codep = 0
+	*u = UTF8Reader{
+		Source: r,
+	}
 }
 
 // Read implements io.Reader.
