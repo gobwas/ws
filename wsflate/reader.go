@@ -63,22 +63,31 @@ func (r *Reader) Read(p []byte) (n int, err error) {
 	if r.err != nil {
 		return 0, r.err
 	}
-	return r.d.Read(p)
+	n, r.err = r.d.Read(p)
+	return n, r.err
 }
 
 // Close closes Reader and a Decompressor instance used under the hood (if it
 // implements io.Closer interface).
+//
+// As in compress/flate, io.EOF returned by Read() is the end of the stream,
+// not an error for Close().
 func (r *Reader) Close() error {
-	if r.err != nil {
+	if r.err != nil && r.err != io.EOF {
 		return r.err
 	}
 	if c, ok := r.d.(io.Closer); ok {
 		r.err = c.Close()
+	} else {
+		r.err = nil
 	}
 	return r.err
 }
 
-// Err returns an error happened during any operation.
+// Err returns the first non-EOF error happened during any operation.
 func (r *Reader) Err() error {
+	if r.err == io.EOF {
+		return nil
+	}
 	return r.err
 }

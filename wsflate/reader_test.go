@@ -35,3 +35,43 @@ func TestSuffixedReaderIface(t *testing.T) {
 		})
 	}
 }
+
+// countingDecompressor returns err on the first Read() and counts the calls.
+type countingDecompressor struct {
+	reads int
+	err   error
+}
+
+func (d *countingDecompressor) Read(p []byte) (int, error) {
+	d.reads++
+	return 0, d.err
+}
+
+func TestReaderStickyError(t *testing.T) {
+	for _, err := range []error{
+		io.EOF,
+		io.ErrUnexpectedEOF,
+	} {
+		t.Run(err.Error(), func(t *testing.T) {
+			d := &countingDecompressor{err: err}
+			r := NewReader(nil, func(io.Reader) Decompressor {
+				return d
+			})
+			p := make([]byte, 1)
+			for i := range 2 {
+				if _, got := r.Read(p); got != err {
+					t.Fatalf(
+						"Read() #%d error = %v; want %v",
+						i+1, got, err,
+					)
+				}
+			}
+			if d.reads != 1 {
+				t.Fatalf(
+					"decompressor Read() called %d times; want 1",
+					d.reads,
+				)
+			}
+		})
+	}
+}
