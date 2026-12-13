@@ -108,6 +108,13 @@ func httpParseResponseLine(line []byte) (resp httpResponseLine, err error) {
 		return resp, ErrMalformedResponse
 	}
 
+	// RFC9112 (HTTP/1.1) section 4:
+	//
+	// 	status-code = 3DIGIT.
+	//
+	if len(status) != 3 {
+		return resp, ErrMalformedResponse
+	}
 	var convErr error
 	resp.status, convErr = asciiToInt(status)
 	if convErr != nil {
@@ -119,35 +126,26 @@ func httpParseResponseLine(line []byte) (resp httpResponseLine, err error) {
 
 // httpParseVersion parses major and minor version of HTTP protocol. It returns
 // parsed values and true if parse is ok.
+//
+// RFC9112 (HTTP/1.1) section 2.3:
+//
+//	HTTP-version = HTTP-name "/" DIGIT "." DIGIT
+//
+// so only single digit versions are valid, as in [net/http.ParseHTTPVersion].
 func httpParseVersion(bts []byte) (major, minor int, ok bool) {
 	switch {
 	case bytes.Equal(bts, httpVersion1_0):
 		return 1, 0, true
 	case bytes.Equal(bts, httpVersion1_1):
 		return 1, 1, true
-	case len(bts) < 8:
+	case len(bts) != len("HTTP/X.Y"):
 		return 0, 0, false
 	case !bytes.Equal(bts[:5], httpVersionPrefix):
 		return 0, 0, false
-	}
-
-	bts = bts[5:]
-
-	dot := bytes.IndexByte(bts, '.')
-	if dot == -1 {
+	case !isDigit(bts[5]) || bts[6] != '.' || !isDigit(bts[7]):
 		return 0, 0, false
 	}
-	var err error
-	major, err = asciiToInt(bts[:dot])
-	if err != nil {
-		return major, 0, false
-	}
-	minor, err = asciiToInt(bts[dot+1:])
-	if err != nil {
-		return major, minor, false
-	}
-
-	return major, minor, true
+	return int(bts[5] - '0'), int(bts[7] - '0'), true
 }
 
 // httpParseHeaderLine parses HTTP header as key-value pair. It returns parsed

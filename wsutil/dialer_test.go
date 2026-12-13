@@ -41,8 +41,8 @@ func TestDebugDialer(t *testing.T) {
 			name: "fail",
 			resp: &http.Response{
 				StatusCode: http.StatusBadRequest,
-				ProtoMajor: 42,
-				ProtoMinor: 1,
+				ProtoMajor: 2,
+				ProtoMinor: 0,
 			},
 			err: ws.ErrHandshakeBadProtocol,
 		},
