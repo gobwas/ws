@@ -132,10 +132,12 @@ func (r *prefetchResponseReader) Read(p []byte) (int, error) {
 		br := bufio.NewReader(io.TeeReader(r.source, r.buffer))
 		resp, err := http.ReadResponse(br, nil)
 		if err == nil {
+			// The body length is taken from the wire below, not from the
+			// decoded bytes: the body is drained only to move the reader
+			// past it, chunk framing and trailers included.
 			start := r.buffer.Len() - br.Buffered()
-			io.Copy(io.Discard, resp.Body)
+			_, _ = io.Copy(io.Discard, resp.Body)
 			resp.Body.Close()
-			// Count the wire bytes, including any chunk framing and trailers.
 			*r.bodyLength = r.buffer.Len() - br.Buffered() - start
 		}
 		bts := r.buffer.Bytes()
