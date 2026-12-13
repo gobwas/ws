@@ -1,8 +1,13 @@
 package wsflate
 
 import (
+	"fmt"
 	"io"
 )
+
+// ErrInflatedTooLarge is returned by [Reader] when the inflated message exceeds
+// the limit set by [Reader.SetMaxInflatedSize].
+var ErrInflatedTooLarge = fmt.Errorf("wsflate: inflated message is too large")
 
 // Decompressor is an interface holding deflate decompression implementation.
 type Decompressor interface {
@@ -29,6 +34,8 @@ type Reader struct {
 	ctor func(io.Reader) Decompressor
 	d    Decompressor
 	sr   suffixedReader
+	max  int64 // Limit on the inflated size of a message; zero is no limit.
+	n    int64 // Inflated bytes handed out so far.
 	err  error
 }
 
@@ -45,9 +52,12 @@ func NewReader(r io.Reader, ctor func(io.Reader) Decompressor) *Reader {
 	return ret
 }
 
-// Reset resets Reader to decompress data from src.
+// Reset resets Reader to decompress data from src. The decompressor
+// constructor and the inflated size limit are kept; the stream state is
+// discarded.
 func (r *Reader) Reset(src io.Reader) {
 	r.err = nil
+	r.n = 0
 	r.src = src
 	r.sr.reset(src)
 
@@ -58,12 +68,34 @@ func (r *Reader) Reset(src io.Reader) {
 	}
 }
 
+// SetMaxInflatedSize sets the maximum size in bytes a message may inflate
+// to; [Reader.Read] returns [ErrInflatedTooLarge] past it. Zero means no
+// limit. The limit applies to every message until set again, [Reader.Reset]
+// does not change it.
+//
+// Note that limits on the frames and messages read from the wire bound the
+// compressed bytes only: DEFLATE inflates to up to about 1032 times that.
+func (r *Reader) SetMaxInflatedSize(n int64) {
+	r.max = n
+}
+
 // Read implements io.Reader.
 func (r *Reader) Read(p []byte) (n int, err error) {
 	if r.err != nil {
 		return 0, r.err
 	}
+	if r.max > 0 {
+		// Leave room for exactly one byte over the limit, so that an
+		// oversized message is detected without being inflated in full.
+		if rest := r.max - r.n + 1; int64(len(p)) > rest {
+			p = p[:rest]
+		}
+	}
 	n, r.err = r.d.Read(p)
+	r.n += int64(n)
+	if r.max > 0 && r.n > r.max {
+		r.err = ErrInflatedTooLarge
+	}
 	return n, r.err
 }
 

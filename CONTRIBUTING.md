@@ -31,6 +31,15 @@ can inspect results there.
   by the `purego` build tag, and tests that pass with and without it. CI runs
   both.
 - Package-level settings must be safe to change concurrently.
+- Types come in two shapes. A plain struct whose zero value works is
+  configured through exported fields, and any `New*` function for it is sugar
+  (`wsutil.Reader`, `wsflate.Helper`). Do not add such sugar: the existing
+  `wsutil` constructors are legacy and a step away from deprecation. A type
+  that needs a constructor and has a `Reset()` is configured through `Set*`
+  methods (`wsutil.Writer`, `wsflate.Reader`). `Reset()` discards the stream
+  state and anything bound to the previous connection, such as negotiated
+  extensions; it keeps application-level configuration such as limits and the
+  compressor constructor.
 - Code shared by `ws` and `wsutil` lives under `internal/`.
 
 ## Code style
@@ -46,6 +55,13 @@ Comments][review] wiki collects the rest. Beyond that:
 - Table-driven test cases are struct literals with one field per line.
 - Exported identifiers have doc comments; deprecations use the standard
   `Deprecated:` marker.
+- References to other identifiers in doc comments are [doc links][doclinks] in
+  the forms `[Name]` and `[Name.Method]` for this package, and `[pkg.Name]` or
+  `[pkg.Name.Method]` for a package the file imports (`[io.Reader]`,
+  `[encoding/json.Decoder]`). A package the file does not import would need
+  its full import path; name it in plain text instead, or not at all. Link
+  the first mention; later mentions and names in code comments stay plain
+  text.
 
 `gofmt` and `go vet` must be clean.
 
@@ -86,3 +102,4 @@ license that covers the project.
 [autobahn]: https://github.com/crossbario/autobahn-testsuite
 [docker]: https://docs.docker.com/
 [review]: https://go.dev/wiki/CodeReviewComments
+[doclinks]: https://go.dev/doc/comment#doclinks

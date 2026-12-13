@@ -15,5 +15,8 @@
   format string on its own line, all arguments on the next line.
 - Style: table-driven test cases are struct literals with one field per line,
   never a whole case on one line.
+- Style: doc comments reference other identifiers with Go doc links,
+  `[Name.Method]` in the same package and `[pkg.Name.Method]` across packages
+  (https://go.dev/doc/comment#doclinks).
 - Before reporting: `gofmt -l`, `go vet`, `go test -race` on the touched
   packages.
