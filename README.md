@@ -422,7 +422,7 @@ func main() {
 	}
 	e := wsflate.Extension{
 		// We are using default parameters here since we use
-		// wsflate.{Compress,Decompress}Frame helpers below in the code.
+		// wsflate.Helper with its defaults below in the code.
 		// This assumes that we use standard compress/flate package as flate
 		// implementation.
 		Parameters: wsflate.DefaultParameters,
@@ -430,6 +430,10 @@ func main() {
 	u := ws.Upgrader{
 		Negotiate: e.Negotiate,
 	}
+	// maxPayloadLength above bounds the compressed bytes only: a kilobyte of
+	// DEFLATE can inflate to a megabyte, so the helper gets its own limit.
+	h := wsflate.DefaultHelper
+	h.MaxInflatedSize = 8 * maxPayloadLength
 	for {
 		conn, err := ln.Accept()
 		if err != nil {
@@ -477,7 +481,7 @@ func main() {
 					// Note that even after successful negotiation of
 					// compression extension, both sides are able to send
 					// non-compressed messages.
-					frame, err = wsflate.DecompressFrame(frame)
+					frame, err = h.DecompressFrame(frame)
 					if err != nil {
 						// Handle error.
 						return
@@ -489,7 +493,7 @@ func main() {
 				ack := ws.NewTextFrame([]byte("this is an acknowledgement"))
 
 				// Compress response unconditionally.
-				ack, err = wsflate.CompressFrame(ack)
+				ack, err = h.CompressFrame(ack)
 				if err != nil {
 					// Handle error.
 					return
@@ -514,6 +518,9 @@ You can use compression with `wsutil` package this way:
 	fr := wsflate.NewReader(nil, func(r io.Reader) wsflate.Decompressor {
 		return flate.NewReader(r)
 	})
+	// Bound what a message inflates to; wsutil.Reader limits below apply to
+	// the compressed bytes only.
+	fr.SetMaxInflatedSize(8 << 20)
 	// Initialize flate writer. We are using nil as a destination io.Writer
 	// because we will Reset() it in the message i/o loop below.
 	fw := wsflate.NewWriter(nil, func(w io.Writer) wsflate.Compressor {
