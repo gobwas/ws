@@ -104,6 +104,45 @@ func TestControlWriter(t *testing.T) {
 	}
 }
 
+func TestControlWriterMultipleWrites(t *testing.T) {
+	var buf bytes.Buffer
+	w := NewControlWriter(&buf, ws.StateServerSide, ws.OpPing)
+
+	// The limit applies to the whole frame, not to a single Write().
+	if _, err := w.Write(bytes.Repeat([]byte{'a'}, 100)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write(bytes.Repeat([]byte{'b'}, 100)); err != ErrControlOverflow {
+		t.Fatalf(
+			"second Write() error = %v; want %v",
+			err, ErrControlOverflow,
+		)
+	}
+	if _, err := w.Write(bytes.Repeat([]byte{'b'}, 25)); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Flush(); err != nil {
+		t.Fatal(err)
+	}
+
+	// The rejected write must not have made the Writer flush a fragment.
+	frame, err := ws.ReadFrame(&buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !frame.Header.Fin || frame.Header.OpCode != ws.OpPing || frame.Header.Length != 125 || buf.Len() != 0 {
+		t.Fatalf(
+			"got frame %+v and %d trailing bytes; want a single final ping of 125 bytes",
+			frame.Header, buf.Len(),
+		)
+	}
+
+	// Flush() starts a new frame with the whole limit again.
+	if _, err := w.Write(bytes.Repeat([]byte{'c'}, 100)); err != nil {
+		t.Fatal(err)
+	}
+}
+
 type reserveTestCase struct {
 	name      string
 	buf       int

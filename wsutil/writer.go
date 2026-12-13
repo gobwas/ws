@@ -34,17 +34,18 @@ const (
 // ControlWriter is a wrapper around Writer that contains some guards for
 // buffered writes of control frames.
 type ControlWriter struct {
-	w     *Writer
-	limit int
-	n     int
+	w *Writer
 }
 
 // NewControlWriter contains ControlWriter with Writer inside whose buffer size
 // is at most ws.MaxControlFramePayloadSize + ws.MaxHeaderSize.
 func NewControlWriter(dest io.Writer, state ws.State, op ws.OpCode) *ControlWriter {
+	// The Writer's buffer fits exactly ws.MaxControlFramePayloadSize bytes of
+	// payload. Write() relies on this: a write that fits into the available
+	// part of the buffer never makes the Writer flush a fragment, and the
+	// frame flushed by Flush() never exceeds the limit.
 	return &ControlWriter{
-		w:     NewWriterSize(dest, state, op, ws.MaxControlFramePayloadSize),
-		limit: ws.MaxControlFramePayloadSize,
+		w: NewWriterSize(dest, state, op, ws.MaxControlFramePayloadSize),
 	}
 }
 
@@ -56,23 +57,27 @@ func NewControlWriter(dest io.Writer, state ws.State, op ws.OpCode) *ControlWrit
 //
 // It panics if len(buf) <= ws.MinHeaderSize + x.
 func NewControlWriterBuffer(dest io.Writer, state ws.State, op ws.OpCode, buf []byte) *ControlWriter {
+	// Same as in NewControlWriter(): the buffer must not fit more payload than
+	// a control frame may carry.
 	max := ws.MaxControlFramePayloadSize + headerSize(state, ws.MaxControlFramePayloadSize)
 	if len(buf) > max {
 		buf = buf[:max]
 	}
-
-	w := NewWriterBuffer(dest, state, op, buf)
-
 	return &ControlWriter{
-		w:     w,
-		limit: len(w.buf),
+		w: NewWriterBuffer(dest, state, op, buf),
 	}
 }
 
 // Write implements io.Writer. It writes to the underlying Writer until it
 // returns error or until ControlWriter write limit will be exceeded.
 func (c *ControlWriter) Write(p []byte) (n int, err error) {
-	if c.n+len(p) > c.limit {
+	// Control frames must not be fragmented (RFC6455 section 5.5), and the
+	// Writer flushes a fragment whenever a write does not fit into its buffer.
+	//
+	// The constructors size that buffer to hold at most
+	// ws.MaxControlFramePayloadSize bytes of payload, so refusing what does
+	// not fit keeps the frame both whole and within the limit.
+	if len(p) > c.w.Available() {
 		return 0, ErrControlOverflow
 	}
 	return c.w.Write(p)
