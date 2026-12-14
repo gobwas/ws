@@ -350,7 +350,8 @@ func MaskFrameWith(f Frame, mask [4]byte) Frame {
 // MaskFrameInPlace masks frame and returns frame with masked payload and Mask
 // header's field set.
 // Note that it applies xor cipher to f.Payload without copying, that is, it
-// modifies f.Payload inplace.
+// modifies f.Payload inplace. The header is changed on the returned frame
+// only, so the result must be used.
 func MaskFrameInPlace(f Frame) Frame {
 	return MaskFrameInPlaceWith(f, NewMask())
 }
@@ -370,7 +371,8 @@ func UnmaskFrame(f Frame) Frame {
 // UnmaskFrameInPlace unmasks frame and returns frame with unmasked payload and
 // Mask header's field cleared.
 // Note that it applies xor cipher to f.Payload without copying, that is, it
-// modifies f.Payload inplace.
+// modifies f.Payload inplace. The header is changed on the returned frame
+// only, so the result must be used.
 func UnmaskFrameInPlace(f Frame) Frame {
 	Cipher(f.Payload, f.Header.Mask, 0)
 	f.Header.Masked = false
@@ -381,7 +383,8 @@ func UnmaskFrameInPlace(f Frame) Frame {
 // MaskFrameInPlaceWith masks frame with given mask and returns frame
 // with masked payload and Mask header's field set.
 // Note that it applies xor cipher to f.Payload without copying, that is, it
-// modifies f.Payload inplace.
+// modifies f.Payload inplace. The header is changed on the returned frame
+// only, so the result must be used.
 func MaskFrameInPlaceWith(f Frame, m [4]byte) Frame {
 	f.Header.Masked = true
 	f.Header.Mask = m
