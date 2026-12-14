@@ -43,12 +43,18 @@ func (n *Extension) Negotiate(opt httphead.Option) (accept httphead.Option, err 
 		return accept, err
 	}
 	{
+		// The offer's "server_max_window_bits" limits the window the
+		// client can decompress with: the response must carry the same
+		// or a smaller value, and must not carry the parameter at all
+		// when the offer does not. A server that cannot answer within
+		// the offer declines it.
 		offer := n.params.ServerMaxWindowBits
 		want := want.ServerMaxWindowBits
-		if offer > want {
-			// A server declines an extension negotiation offer
-			// with this parameter if the server doesn't support
-			// it.
+		if offer.Defined() {
+			if !isValidBits(int(want)) || want > offer {
+				return accept, nil
+			}
+		} else if want.Defined() {
 			return accept, nil
 		}
 	}
@@ -56,11 +62,19 @@ func (n *Extension) Negotiate(opt httphead.Option) (accept httphead.Option, err 
 		// If a received extension negotiation offer has the
 		// "client_max_window_bits" extension parameter, the server MAY
 		// include the "client_max_window_bits" extension parameter in the
-		// corresponding extension negotiation response to the offer.
+		// corresponding extension negotiation response to the offer,
+		// with a value no larger than the offer's. An offer without a
+		// value (parsed as 1) lets the server pick any value; the
+		// response itself must always carry one.
 		offer := n.params.ClientMaxWindowBits
 		want := want.ClientMaxWindowBits
-		if want > offer {
-			return accept, nil
+		if want.Defined() {
+			if !offer.Defined() || !isValidBits(int(want)) {
+				return accept, nil
+			}
+			if offer != 1 && want > offer {
+				return accept, nil
+			}
 		}
 	}
 	{
