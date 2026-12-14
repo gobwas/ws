@@ -172,3 +172,118 @@ func TestControlHandler(t *testing.T) {
 		})
 	}
 }
+
+func TestControlHandlerClientSide(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		in   ws.Frame
+		out  ws.Frame
+		err  error
+	}{
+		{
+			name: "ping",
+			in:   ws.NewPingFrame([]byte("catch the ball")),
+			out:  ws.NewPongFrame([]byte("catch the ball")),
+		},
+		{
+			name: "close",
+			in: ws.NewCloseFrame(ws.NewCloseFrameBody(
+				ws.StatusGoingAway, "goodbye!",
+			)),
+			out: ws.NewCloseFrame(ws.NewCloseFrameBody(
+				ws.StatusGoingAway, "",
+			)),
+			err: ClosedError{
+				Code:   ws.StatusGoingAway,
+				Reason: "goodbye!",
+			},
+		},
+		{
+			name: "close invalid utf8",
+			in: ws.NewCloseFrame(ws.NewCloseFrameBody(
+				ws.StatusNormalClosure, string([]byte{0, 200}),
+			)),
+			out: ws.NewCloseFrame(ws.NewCloseFrameBody(
+				ws.StatusProtocolError, ws.ErrProtocolInvalidUTF8.Error(),
+			)),
+			err: ws.ErrProtocolInvalidUTF8,
+		},
+		{
+			name: "close invalid code",
+			in: ws.NewCloseFrame(ws.NewCloseFrameBody(
+				ws.StatusCode(999), "bad",
+			)),
+			out: ws.NewCloseFrame(ws.NewCloseFrameBody(
+				ws.StatusProtocolError, ws.ErrProtocolStatusCodeNotInUse.Error(),
+			)),
+			err: ws.ErrProtocolStatusCodeNotInUse,
+		},
+		{
+			name: "close short payload",
+			in:   ws.NewCloseFrame([]byte{0x03}),
+			out: ws.NewCloseFrame(ws.NewCloseFrameBody(
+				ws.StatusProtocolError, ws.ErrProtocolStatusCodeNotInUse.Error(),
+			)),
+			err: ws.ErrProtocolStatusCodeNotInUse,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			in := bytes.NewReader(test.in.Payload)
+			out := bytes.NewBuffer(nil)
+			c := ControlHandler{
+				Src:   in,
+				Dst:   out,
+				State: ws.StateClientSide,
+			}
+
+			err := c.Handle(test.in.Header)
+			if err != test.err {
+				t.Errorf(
+					"Handle() error = %v; want %v",
+					err, test.err,
+				)
+			}
+			if in.Len() != 0 {
+				t.Errorf(
+					"handler left %d unread bytes; want 0",
+					in.Len(),
+				)
+			}
+
+			got, err := ws.ReadFrame(out)
+			if err != nil {
+				t.Fatalf(
+					"ReadFrame() error = %v",
+					err,
+				)
+			}
+			if out.Len() != 0 {
+				t.Errorf(
+					"unexpected %d trailing bytes after frame",
+					out.Len(),
+				)
+			}
+			err = ws.CheckHeader(got.Header, ws.StateServerSide)
+			if err != nil {
+				t.Fatalf(
+					"CheckHeader(StateServerSide) error = %v; header = %+v",
+					err, got.Header,
+				)
+			}
+
+			unmasked := ws.UnmaskFrameInPlace(got)
+			if unmasked.Header != test.out.Header {
+				t.Errorf(
+					"unmasked header = %+v; want %+v",
+					unmasked.Header, test.out.Header,
+				)
+			}
+			if !bytes.Equal(unmasked.Payload, test.out.Payload) {
+				t.Errorf(
+					"unmasked payload = %#x (%q); want %#x (%q)",
+					unmasked.Payload, unmasked.Payload, test.out.Payload, test.out.Payload,
+				)
+			}
+		})
+	}
+}
