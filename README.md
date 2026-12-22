@@ -170,8 +170,9 @@ The lower-level example without `wsutil`:
 package main
 
 import (
-	"net"
 	"io"
+	"log"
+	"net"
 
 	"github.com/gobwas/ws"
 )
@@ -318,8 +319,6 @@ The real life example could be like this:
 package main
 
 import (
-	"fmt"
-	"io"
 	"log"
 	"net"
 	"net/http"
@@ -403,7 +402,6 @@ It is also compatible with `wsutil`'s reader and writer by providing
 package main
 
 import (
-	"bytes"
 	"io"
 	"log"
 	"net"
@@ -477,7 +475,12 @@ func main() {
 
 				frame = ws.UnmaskFrameInPlace(frame)
 
-				if wsflate.IsCompressed(frame.Header) {
+				compressed, err := wsflate.IsCompressed(frame.Header)
+				if err != nil {
+					// Handle error.
+					return
+				}
+				if compressed {
 					// Note that even after successful negotiation of
 					// compression extension, both sides are able to send
 					// non-compressed messages.
@@ -567,7 +570,7 @@ You can use compression with `wsutil` package this way:
 		}
 
 		// Reset the writer to echo same op code.
-		wr.Reset(h.OpCode)
+		wr.ResetOp(h.OpCode)
 
 		// Reset both flate reader and writer to start the new round of i/o.
 		fr.Reset(rd)

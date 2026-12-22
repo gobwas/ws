@@ -45,13 +45,13 @@ That is, `ws` does not force the only one way of how to work with WebSocket:
 	}
 
 	buf := make([]byte, header.Length)
-	_, err := io.ReadFull(conn, buf)
+	_, err = io.ReadFull(conn, buf)
 	if err != nil {
 		// handle err
 	}
 
 	resp := ws.NewBinaryFrame([]byte("hello, world!"))
-	if err := ws.WriteFrame(conn, frame); err != nil {
+	if err := ws.WriteFrame(conn, resp); err != nil {
 	    // handle err
 	}
 
@@ -59,7 +59,7 @@ As you can see, it stream friendly:
 
 	const N = 42
 
-	ws.WriteHeader(ws.Header{
+	ws.WriteHeader(conn, ws.Header{
 		Fin:    true,
 		Length: N,
 		OpCode: ws.OpBinary,
