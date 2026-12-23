@@ -14,8 +14,9 @@ go test -race ./...   # unit tests
 make autobahn         # Autobahn WebSocket test suite, needs Docker
 ```
 
-The report of the Autobahn run lands in `autobahn/report/index.html`, so you
-can inspect results there.
+The reports of the Autobahn run land in `autobahn/report/index.html` for the
+server and `autobahn/report/client/index.html` for the client, so you can
+inspect results there.
 
 ## Design rules
 

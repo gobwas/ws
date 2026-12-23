@@ -20,11 +20,21 @@ import (
 	"github.com/gobwas/ws/wsutil"
 )
 
-var addr = flag.String("listen", ":9001", "addr to listen")
+var (
+	addr    = flag.String("listen", ":9001", "addr to listen")
+	connect = flag.String("connect", "", "url of a fuzzing server to test as a client instead of listening")
+)
 
 func main() {
 	log.SetFlags(0)
 	flag.Parse()
+
+	if *connect != "" {
+		if err := runClient(*connect); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 
 	http.HandleFunc("/ws", wsHandler)
 	http.HandleFunc("/wsutil", wsutilHandler)
