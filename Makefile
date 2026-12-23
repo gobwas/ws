@@ -15,6 +15,8 @@ bin/gocovmerge:
 autobahn: clean bin/reporter 
 	./autobahn/script/test.sh --build --follow-logs
 	bin/reporter $(PWD)/autobahn/report/index.json
+	./autobahn/script/test.sh --client --follow-logs
+	bin/reporter $(PWD)/autobahn/report/client/index.json
 
 .PHONY: autobahn/report
 autobahn/report: bin/reporter
@@ -28,7 +30,7 @@ test:
 	go test ./tests
 
 cover: bin/gocovmerge test autobahn
-	bin/gocovmerge ws.coverage wsutil.coverage wsflate.coverage autobahn/report/server.coverage > total.coverage
+	bin/gocovmerge ws.coverage wsutil.coverage wsflate.coverage autobahn/report/server.coverage autobahn/report/client.coverage > total.coverage
 
 benchcmp: BENCH_BRANCH=$(shell git rev-parse --abbrev-ref HEAD)
 benchcmp: BENCH_OLD:=$(shell mktemp -t old.XXXX)

@@ -2,6 +2,9 @@
 
 FOLLOW_LOGS=0
 
+# By default the suite is the client and tests the server; --client swaps them.
+CLIENT=0
+
 # Build the server image with the same Go version as the host (e.g. the CI
 # matrix entry). GO_VERSION may be set explicitly to override it.
 GO_VERSION="${GO_VERSION:-$(go env GOVERSION 2>/dev/null | sed 's/^go//')}"
@@ -45,7 +48,10 @@ while [[ $# -gt 0 ]]; do
 
 		--follow-logs)
 		FOLLOW_LOGS=1
-		shift
+		;;
+
+		--client)
+		CLIENT=1
 		;;
 	esac
 	shift
@@ -88,6 +94,20 @@ cleanup() {
 	docker network rm "$network"
 }
 
+# The client side ends the run: its container is the one to wait for. Empty
+# commands run the default ones of the images.
+if [[ $CLIENT -eq 1 ]]; then
+	client="$server"
+	report="autobahn/report/client/index.json"
+	server_cmd=(./autobahn.test -test.coverprofile /report/client.coverage -connect ws://ws-autobahn:9001)
+	autobahn_cmd=(wstest --mode fuzzingserver --webport 0 --spec /config/fuzzingserver.json)
+else
+	client="$autobahn"
+	report="autobahn/report/index.json"
+	server_cmd=()
+	autobahn_cmd=()
+fi
+
 docker run \
 	--interactive \
 	--tty \
@@ -96,17 +116,18 @@ docker run \
 	--network-alias="ws-server" \
 	-v $(pwd)/autobahn/report:/report \
 	--name="$server" \
-	"ws-server" || { cleanup; exit 1; }
+	"ws-server" "${server_cmd[@]}" || { cleanup; exit 1; }
 
 docker run \
 	--interactive \
 	--tty \
 	--detach \
 	--network="$network" \
+	--network-alias="ws-autobahn" \
 	-v $(pwd)/autobahn/config:/config \
 	-v $(pwd)/autobahn/report:/report \
 	--name="$autobahn" \
-	"ws-autobahn" || { cleanup; exit 1; }
+	"ws-autobahn" "${autobahn_cmd[@]}" || { cleanup; exit 1; }
 
 
 if [[ $FOLLOW_LOGS -eq 1 ]]; then
@@ -127,17 +148,21 @@ ctrl_c () {
 # writes its whole report only at the very end, so a crash leaves nothing
 # behind but these logs: show them, the --follow readers above may have
 # been cut off before the end.
-code=$(docker wait "$autobahn")
-docker stop "$server" >/dev/null
-if [ "$code" -ne 0 ] || [ ! -f autobahn/report/index.json ]; then
-	echo "autobahn suite exited with status $code, report index: $(ls autobahn/report/index.json 2>&1)" >&2
+code=$(docker wait "$client")
+if [[ $CLIENT -eq 1 ]]; then
+	docker stop "$autobahn" >/dev/null
+else
+	docker stop "$server" >/dev/null
+fi
+if [ "$code" -ne 0 ] || [ ! -f "$report" ]; then
+	echo "autobahn suite exited with status $code, report index: $(ls "$report" 2>&1)" >&2
 	# Exit status 137 only says SIGKILL; these say whether the kernel sent it
 	# for memory. free and dmesg exist on the Linux CI runner only.
 	docker inspect -f "container: OOMKilled={{.State.OOMKilled}} exit={{.State.ExitCode}}" "$autobahn" >&2
 	command -v free >/dev/null && free -m >&2
 	sudo -n dmesg 2>/dev/null | grep -i -E "killed process|out of memory" | tail -5 >&2
 	echo "--- last 100 lines of the suite log:" >&2
-	docker logs --tail 100 "$autobahn" >&2 2>&1
+	docker logs --tail 100 "$client" >&2 2>&1
 	cleanup
 	exit 1
 fi

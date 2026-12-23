@@ -20,11 +20,21 @@ import (
 	"github.com/gobwas/ws/wsutil"
 )
 
-var addr = flag.String("listen", ":9001", "addr to listen")
+var (
+	addr    = flag.String("listen", ":9001", "addr to listen")
+	connect = flag.String("connect", "", "url of a fuzzing server to test as a client instead of listening")
+)
 
 func main() {
 	log.SetFlags(0)
 	flag.Parse()
+
+	if *connect != "" {
+		if err := runClient(*connect); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 
 	http.HandleFunc("/ws", wsHandler)
 	http.HandleFunc("/wsutil", wsutilHandler)
@@ -61,18 +71,19 @@ func main() {
 	}
 }
 
-var (
-	closeInvalidPayload = ws.MustCompileFrame(
-		ws.NewCloseFrame(ws.NewCloseFrameBody(
-			ws.StatusInvalidFramePayloadData, "",
-		)),
-	)
-	closeProtocolError = ws.MustCompileFrame(
-		ws.NewCloseFrame(ws.NewCloseFrameBody(
-			ws.StatusProtocolError, "",
-		)),
-	)
-)
+// writeFrame writes f to conn, masked if state is of the client side.
+func writeFrame(conn net.Conn, state ws.State, f ws.Frame) error {
+	if state.ClientSide() {
+		f = ws.MaskFrameInPlace(f)
+	}
+	return ws.WriteFrame(conn, f)
+}
+
+func writeClose(conn net.Conn, state ws.State, code ws.StatusCode) error {
+	return writeFrame(conn, state, ws.NewCloseFrame(
+		ws.NewCloseFrameBody(code, ""),
+	))
+}
 
 func helpersHighLevelHandler(w http.ResponseWriter, r *http.Request) {
 	conn, _, _, err := ws.UpgradeHTTP(r, w)
@@ -81,15 +92,18 @@ func helpersHighLevelHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer conn.Close()
+	echoHelpersHighLevel(conn, ws.StateServerSide)
+}
 
+func echoHelpersHighLevel(conn net.Conn, state ws.State) {
 	for {
-		bts, op, err := wsutil.ReadClientData(conn)
+		bts, op, err := wsutil.ReadData(conn, state)
 		if err != nil {
 			log.Printf("read message error: %v", err)
-			failConn(conn, err)
+			failConn(conn, state, err)
 			return
 		}
-		err = wsutil.WriteServerMessage(conn, op, bts)
+		err = wsutil.WriteMessage(conn, state, op, bts)
 		if err != nil {
 			log.Printf("write message error: %v", err)
 			return
@@ -104,26 +118,30 @@ func helpersLowLevelHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer conn.Close()
+	echoHelpersLowLevel(conn, ws.StateServerSide)
+}
 
+func echoHelpersLowLevel(conn net.Conn, state ws.State) {
 	msg := make([]wsutil.Message, 0, 4)
 
 	for {
-		msg, err = wsutil.ReadClientMessage(conn, msg[:0])
+		var err error
+		msg, err = wsutil.ReadMessage(conn, state, msg[:0])
 		if err != nil {
 			log.Printf("read message error: %v", err)
-			failConn(conn, err)
+			failConn(conn, state, err)
 			return
 		}
 		for _, m := range msg {
 			if m.OpCode.IsControl() {
-				err := wsutil.HandleClientControlMessage(conn, m)
+				err := wsutil.HandleControlMessage(conn, state, m)
 				if err != nil {
 					log.Printf("handle control error: %v", err)
 					return
 				}
 				continue
 			}
-			err := wsutil.WriteServerMessage(conn, m.OpCode, m.Payload)
+			err := wsutil.WriteMessage(conn, state, m.OpCode, m.Payload)
 			if err != nil {
 				log.Printf("write message error: %v", err)
 				return
@@ -146,11 +164,11 @@ func helpersLowLevelHandler(w http.ResponseWriter, r *http.Request) {
 //
 // Other errors (the peer went away, I/O error) leave nothing to fail cleanly
 // and fall through to the deferred Close().
-func failConn(conn net.Conn, err error) {
+func failConn(conn net.Conn, state ws.State, err error) {
 	if _, ok := err.(ws.ProtocolError); !ok {
 		return
 	}
-	_, err = conn.Write(ws.CompiledCloseProtocolError)
+	err = writeClose(conn, state, ws.StatusProtocolError)
 	if err != nil {
 		return
 	}
@@ -168,9 +186,10 @@ func wsutilHandler(res http.ResponseWriter, req *http.Request) {
 		return
 	}
 	defer conn.Close()
+	echoWsutil(conn, ws.StateServerSide)
+}
 
-	state := ws.StateServerSide
-
+func echoWsutil(conn net.Conn, state ws.State) {
 	ch := wsutil.ControlFrameHandler(conn, state)
 	r := &wsutil.Reader{
 		Source:         conn,
@@ -227,7 +246,10 @@ func wsflateHandler(w http.ResponseWriter, r *http.Request) {
 		log.Printf("no accepted extension")
 		return
 	}
+	echoWsflate(conn, ws.StateServerSide)
+}
 
+func echoWsflate(conn net.Conn, state ws.State) {
 	// Using nil as a destination io.Writer since we will Reset() it in the
 	// loop below.
 	fw := wsflate.NewWriter(nil, func(w io.Writer) wsflate.Compressor {
@@ -250,16 +272,16 @@ func wsflateHandler(w http.ResponseWriter, r *http.Request) {
 	var msg wsflate.MessageState
 
 	// Note that control frames are all written without compression.
-	controlHandler := wsutil.ControlFrameHandler(conn, ws.StateServerSide)
+	controlHandler := wsutil.ControlFrameHandler(conn, state)
 	rd := wsutil.Reader{
 		Source:         conn,
-		State:          ws.StateServerSide | ws.StateExtended,
+		State:          state | ws.StateExtended,
 		CheckUTF8:      false,
 		OnIntermediate: controlHandler,
 		Extensions:     []wsutil.RecvExtension{&msg},
 	}
 
-	wr := wsutil.NewWriter(conn, ws.StateServerSide|ws.StateExtended, 0)
+	wr := wsutil.NewWriter(conn, state|ws.StateExtended, 0)
 	wr.SetExtensions(&msg)
 
 	for {
@@ -320,9 +342,10 @@ func wsHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer conn.Close()
+	echoWs(conn, ws.StateServerSide)
+}
 
-	state := ws.StateServerSide
-
+func echoWs(conn net.Conn, state ws.State) {
 	textPending := false
 	utf8Reader := wsutil.NewUTF8Reader(nil)
 	cipherReader := wsutil.NewCipherReader(nil, [4]byte{0, 0, 0, 0})
@@ -335,7 +358,7 @@ func wsHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		if err = ws.CheckHeader(header, state); err != nil {
 			log.Printf("header check error: %s", err)
-			conn.Write(closeProtocolError)
+			writeClose(conn, state, ws.StatusProtocolError)
 			return
 		}
 
@@ -349,10 +372,12 @@ func wsHandler(w http.ResponseWriter, r *http.Request) {
 
 		switch header.OpCode {
 		case ws.OpPing:
-			header.OpCode = ws.OpPong
-			header.Masked = false
-			ws.WriteHeader(conn, header)
-			io.CopyN(conn, cipherReader, header.Length)
+			payload := make([]byte, header.Length)
+			if _, err = io.ReadFull(cipherReader, payload); err != nil {
+				log.Printf("read ping payload error: %s", err)
+				return
+			}
+			writeFrame(conn, state, ws.NewPongFrame(payload))
 			continue
 
 		case ws.OpPong:
@@ -398,9 +423,9 @@ func wsHandler(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			log.Printf("read payload error: %s", err)
 			if err == wsutil.ErrInvalidUTF8 {
-				conn.Write(closeInvalidPayload)
+				writeClose(conn, state, ws.StatusInvalidFramePayloadData)
 			} else {
-				conn.Write(ws.CompiledClose)
+				writeFrame(conn, state, ws.NewCloseFrame(nil))
 			}
 			return
 		}
@@ -418,21 +443,21 @@ func wsHandler(w http.ResponseWriter, r *http.Request) {
 				}
 				if err != nil {
 					log.Printf("invalid close data: %s", err)
-					conn.Write(closeProtocolError)
+					writeClose(conn, state, ws.StatusProtocolError)
 				} else {
-					ws.WriteFrame(conn, ws.NewCloseFrame(ws.NewCloseFrameBody(
-						code, "",
-					)))
+					writeClose(conn, state, code)
 				}
 				return
 			}
 
-			conn.Write(ws.CompiledClose)
+			writeFrame(conn, state, ws.NewCloseFrame(nil))
 			return
 		}
 
 		header.Masked = false
-		ws.WriteHeader(conn, header)
-		conn.Write(payload)
+		writeFrame(conn, state, ws.Frame{
+			Header:  header,
+			Payload: payload,
+		})
 	}
 }
