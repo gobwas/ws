@@ -2,6 +2,7 @@ package wsflate
 
 import (
 	"bytes"
+	"compress/flate"
 	"fmt"
 	"io"
 	"testing"
@@ -70,6 +71,40 @@ func TestReaderStickyError(t *testing.T) {
 				t.Fatalf(
 					"decompressor Read() called %d times; want 1",
 					d.reads,
+				)
+			}
+		})
+	}
+}
+
+func TestReaderTruncatedByteReader(t *testing.T) {
+	// 0x02 is a truncated non-final fixed-Huffman block; without the spurious
+	// zero byte inserted on EOF by suffixedReader.ReadByte(), the appended tail
+	// fails deflate decoding regardless of whether the source implements
+	// io.ByteReader.
+	truncated := []byte{0x02}
+	for _, test := range []struct {
+		name string
+		src  io.Reader
+	}{
+		{
+			name: "byte reader",
+			src:  bytes.NewReader(truncated),
+		},
+		{
+			name: "plain reader",
+			src:  struct{ io.Reader }{bytes.NewReader(truncated)},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			r := NewReader(test.src, func(src io.Reader) Decompressor {
+				return flate.NewReader(src)
+			})
+			got, err := io.ReadAll(r)
+			if err == nil {
+				t.Fatalf(
+					"ReadAll() = %q, nil; want decode error",
+					got,
 				)
 			}
 		})

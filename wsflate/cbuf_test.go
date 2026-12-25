@@ -44,6 +44,114 @@ func TestSuffixReader(t *testing.T) {
 	}
 }
 
+type stubByteReader struct {
+	data   []byte
+	pos    int
+	eofVal byte
+	err    error
+}
+
+func (r *stubByteReader) Read(p []byte) (int, error) {
+	panic("unexpected Read() call")
+}
+
+func (r *stubByteReader) ReadByte() (byte, error) {
+	if r.pos < len(r.data) {
+		b := r.data[r.pos]
+		r.pos++
+		return b, nil
+	}
+	if r.err != nil {
+		return r.eofVal, r.err
+	}
+	return r.eofVal, io.EOF
+}
+
+func TestSuffixedReaderReadByte(t *testing.T) {
+	suffix := [9]byte{
+		1, 2, 3,
+		4, 5, 6,
+		7, 8, 9,
+	}
+	customErr := fmt.Errorf("read failed")
+	for _, test := range []struct {
+		name string
+		src  io.Reader
+		exp  []byte
+		err  error
+	}{
+		{
+			name: "non-empty",
+			src:  bytes.NewReader([]byte("hello, flate!")),
+			exp:  append([]byte("hello, flate!"), suffix[:]...),
+		},
+		{
+			name: "empty",
+			src:  bytes.NewReader(nil),
+			exp:  suffix[:],
+		},
+		{
+			name: "nonzero byte on eof",
+			src: &stubByteReader{
+				data:   []byte("ab"),
+				eofVal: 0xff,
+			},
+			exp: append([]byte("ab"), suffix[:]...),
+		},
+		{
+			name: "non-eof error",
+			src: &stubByteReader{
+				data: []byte("ab"),
+				err:  customErr,
+			},
+			exp: []byte("ab"),
+			err: customErr,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			r := suffixedReader{
+				r:      test.src,
+				suffix: suffix,
+			}
+			var act []byte
+			for {
+				b, err := r.ReadByte()
+				if err == io.EOF {
+					break
+				}
+				if err != nil {
+					if err != test.err {
+						t.Fatalf(
+							"unexpected ReadByte() error: %v; want %v",
+							err, test.err,
+						)
+					}
+					if !bytes.Equal(act, test.exp) {
+						t.Fatalf(
+							"unexpected bytes before error: %#x; want %#x",
+							act, test.exp,
+						)
+					}
+					return
+				}
+				act = append(act, b)
+			}
+			if test.err != nil {
+				t.Fatalf(
+					"expected error %v; got io.EOF",
+					test.err,
+				)
+			}
+			if !bytes.Equal(act, test.exp) {
+				t.Fatalf(
+					"unexpected bytes read: %#x; want %#x",
+					act, test.exp,
+				)
+			}
+		})
+	}
+}
+
 func TestCBuf(t *testing.T) {
 	for _, test := range []struct {
 		name    string
