@@ -12,6 +12,7 @@ import (
 var (
 	ErrHeaderLengthMSB        = fmt.Errorf("header error: the most significant bit must be 0")
 	ErrHeaderLengthUnexpected = fmt.Errorf("header error: unexpected payload length bits")
+	ErrHeaderLengthNotMinimal = fmt.Errorf("header error: payload length is not minimally encoded")
 )
 
 // ReadHeader reads a frame header from r.
@@ -83,6 +84,12 @@ func ReadHeaderBuffer(r io.Reader, bts []byte) (h Header, err error) {
 	case 126:
 		h.Length = int64(binary.BigEndian.Uint16(bts[:2]))
 		bts = bts[2:]
+		// RFC 6455 section 5.2: the minimal number of bytes MUST be
+		// used to encode the length.
+		if h.Length < 126 {
+			err = ErrHeaderLengthNotMinimal
+			return h, err
+		}
 
 	case 127:
 		if bts[0]&0x80 != 0 {
@@ -91,6 +98,10 @@ func ReadHeaderBuffer(r io.Reader, bts []byte) (h Header, err error) {
 		}
 		h.Length = int64(binary.BigEndian.Uint64(bts[:8]))
 		bts = bts[8:]
+		if h.Length <= 0xffff {
+			err = ErrHeaderLengthNotMinimal
+			return h, err
+		}
 	}
 
 	if h.Masked {

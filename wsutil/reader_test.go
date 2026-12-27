@@ -2,6 +2,7 @@ package wsutil
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"testing"
 	"unicode/utf8"
@@ -501,6 +502,36 @@ func TestMaxMessageSize(t *testing.T) {
 						i, n, test.messages[i],
 					)
 				}
+			}
+		})
+	}
+}
+
+func TestReaderNonMinimalLength(t *testing.T) {
+	for _, test := range []struct {
+		label string
+		data  []byte
+	}{
+		{
+			label: "126 encodes 125",
+			data:  []byte{0x82, 126, 0, 125},
+		},
+		{
+			label: "127 encodes 65535",
+			data:  []byte{0x82, 127, 0, 0, 0, 0, 0, 0, 0xff, 0xff},
+		},
+	} {
+		t.Run(test.label, func(t *testing.T) {
+			r := Reader{
+				Source: bytes.NewReader(test.data),
+				State:  ws.StateClientSide,
+			}
+			_, err := r.NextFrame()
+			if !errors.Is(err, ws.ErrHeaderLengthNotMinimal) {
+				t.Errorf(
+					"unexpected NextFrame() error: %v; want %v",
+					err, ws.ErrHeaderLengthNotMinimal,
+				)
 			}
 		})
 	}

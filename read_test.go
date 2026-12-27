@@ -2,6 +2,7 @@ package ws
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"reflect"
@@ -161,6 +162,60 @@ func TestReadFramePayloadGrowth(t *testing.T) {
 						err, io.ErrUnexpectedEOF,
 					)
 				}
+			}
+		})
+	}
+}
+
+func TestReadHeaderNonMinimalLength(t *testing.T) {
+	for _, test := range []struct {
+		label string
+		data  []byte
+		err   error
+	}{
+		{
+			label: "126 encodes 0",
+			data:  []byte{0x82, 126, 0, 0},
+			err:   ErrHeaderLengthNotMinimal,
+		},
+		{
+			label: "126 encodes 125",
+			data:  []byte{0x82, 126, 0, 125},
+			err:   ErrHeaderLengthNotMinimal,
+		},
+		{
+			label: "126 encodes 125 masked",
+			data:  []byte{0x82, 0x80 | 126, 0, 125, 1, 2, 3, 4},
+			err:   ErrHeaderLengthNotMinimal,
+		},
+		{
+			label: "127 encodes 125",
+			data:  []byte{0x82, 127, 0, 0, 0, 0, 0, 0, 0, 125},
+			err:   ErrHeaderLengthNotMinimal,
+		},
+		{
+			label: "127 encodes 65535",
+			data:  []byte{0x82, 127, 0, 0, 0, 0, 0, 0, 0xff, 0xff},
+			err:   ErrHeaderLengthNotMinimal,
+		},
+		{
+			label: "126 encodes 126",
+			data:  []byte{0x82, 126, 0, 126},
+			err:   nil,
+		},
+		{
+			label: "127 encodes 65536",
+			data:  []byte{0x82, 127, 0, 0, 0, 0, 0, 1, 0, 0},
+			err:   nil,
+		},
+	} {
+		t.Run(test.label, func(t *testing.T) {
+			_, err := ReadHeader(bytes.NewReader(test.data))
+			if !errors.Is(err, test.err) {
+				t.Errorf(
+					"unexpected ReadHeader() error: %v; want %v",
+					err, test.err,
+				)
 			}
 		})
 	}
