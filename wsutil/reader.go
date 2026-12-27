@@ -366,6 +366,12 @@ func (r *Reader) readHeader(in io.Reader) (h ws.Header, err error) {
 	case length == 126:
 		h.Length = int64(binary.BigEndian.Uint16(bts[:2]))
 		bts = bts[2:]
+		// RFC 6455 section 5.2: the minimal number of bytes MUST be
+		// used to encode the length.
+		if h.Length < 126 {
+			err = ws.ErrHeaderLengthNotMinimal
+			return h, err
+		}
 
 	case length == 127:
 		if bts[0]&0x80 != 0 {
@@ -374,6 +380,10 @@ func (r *Reader) readHeader(in io.Reader) (h ws.Header, err error) {
 		}
 		h.Length = int64(binary.BigEndian.Uint64(bts[:8]))
 		bts = bts[8:]
+		if h.Length <= 0xffff {
+			err = ws.ErrHeaderLengthNotMinimal
+			return h, err
+		}
 	}
 
 	if h.Masked {
