@@ -54,6 +54,20 @@ func isDigit(c byte) bool {
 	return '0' <= c && c <= '9'
 }
 
+// isTokenByte reports whether c is a tchar, the characters a field name
+// is made of (RFC9110 section 5.6.2).
+func isTokenByte(c byte) bool {
+	switch {
+	case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z', isDigit(c):
+		return true
+	}
+	switch c {
+	case '!', '#', '$', '%', '&', '\'', '*', '+', '-', '.', '^', '_', '`', '|', '~':
+		return true
+	}
+	return false
+}
+
 func bsplit3(bts []byte, sep byte) (b1, b2, b3 []byte) {
 	a := bytes.IndexByte(bts, sep)
 	b := bytes.IndexByte(bts[a+1:], sep)
