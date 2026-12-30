@@ -192,6 +192,70 @@ func TestParseHttpResponseLine(t *testing.T) {
 	}
 }
 
+func TestParseHttpHeaderLine(t *testing.T) {
+	for _, test := range []struct {
+		line  string
+		key   string
+		value string
+		ok    bool
+	}{
+		{
+			line:  "Host: example.com",
+			key:   "Host",
+			value: "example.com",
+			ok:    true,
+		},
+		{
+			line:  "sec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==",
+			key:   "Sec-Websocket-Key",
+			value: "dGhlIHNhbXBsZSBub25jZQ==",
+			ok:    true,
+		},
+		{
+			// RFC9112 section 5.1: no whitespace is allowed between
+			// the field name and the colon.
+			line: "Host : example.com",
+		},
+		{
+			line: " Host: example.com",
+		},
+		{
+			line: "\tHost: example.com",
+		},
+		{
+			line: ": example.com",
+		},
+		{
+			line: "Ho st: example.com",
+		},
+		{
+			line: "Host@: example.com",
+		},
+		{
+			line: "Host example.com",
+		},
+	} {
+		t.Run(test.line, func(t *testing.T) {
+			k, v, ok := httpParseHeaderLine([]byte(test.line))
+			if ok != test.ok {
+				t.Fatalf(
+					"httpParseHeaderLine(%q) ok = %v; want %v",
+					test.line, ok, test.ok,
+				)
+			}
+			if !ok {
+				return
+			}
+			if string(k) != test.key || string(v) != test.value {
+				t.Errorf(
+					"httpParseHeaderLine(%q) = %q, %q; want %q, %q",
+					test.line, k, v, test.key, test.value,
+				)
+			}
+		})
+	}
+}
+
 func TestHeaderNames(t *testing.T) {
 	testCases := []struct {
 		have, want string

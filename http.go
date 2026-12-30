@@ -156,7 +156,18 @@ func httpParseHeaderLine(line []byte) (k, v []byte, ok bool) {
 		return nil, nil, false
 	}
 
-	k = btrim(line[:colon])
+	// RFC9112 section 5.1: field-name = token, and no whitespace is
+	// allowed between the field name and the colon; a recipient must
+	// reject such a field line rather than trim it into a valid one.
+	k = line[:colon]
+	if len(k) == 0 {
+		return nil, nil, false
+	}
+	for _, c := range k {
+		if !isTokenByte(c) {
+			return nil, nil, false
+		}
+	}
 	// TODO(gobwas): maybe use just lower here?
 	canonicalizeHeaderKey(k)
 
